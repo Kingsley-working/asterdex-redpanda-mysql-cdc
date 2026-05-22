@@ -1,0 +1,12 @@
+[mysqld]
+# MySQL CDC uses binary logs. PostgreSQL-style publications do not exist in MySQL.
+server-id=1001
+log-bin=mysql-bin
+binlog_format=ROW
+binlog_row_image=FULL
+binlog_row_metadata=FULL
+gtid_mode=ON
+enforce_gtid_consistency=ON
+binlog_expire_logs_seconds=604800
+max_binlog_size=100M
+bind-address=0.0.0.0

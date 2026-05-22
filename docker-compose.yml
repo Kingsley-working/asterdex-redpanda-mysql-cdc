@@ -1,0 +1,117 @@
+services:
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.1.8
+    container_name: asterdex-redpanda
+    command:
+      - redpanda
+      - start
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr=internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr=internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+      - --mode=dev-container
+      - --smp=1
+      - --default-log-level=info
+    ports:
+      - "19092:19092"
+      - "18081:18081"
+      - "18082:18082"
+      - "19644:9644"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster info -X brokers=localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  console:
+    image: docker.redpanda.com/redpandadata/console:v3.7.3
+    container_name: asterdex-console
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    entrypoint: /bin/sh
+    command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml && /app/console'
+    environment:
+      CONFIG_FILEPATH: /tmp/config.yml
+      CONSOLE_CONFIG_FILE: |
+        kafka:
+          brokers: ["redpanda:9092"]
+        schemaRegistry:
+          enabled: true
+          urls: ["http://redpanda:8081"]
+        redpanda:
+          adminApi:
+            enabled: true
+            urls: ["http://redpanda:9644"]
+
+  mysql:
+    image: mysql:8.4
+    container_name: asterdex-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?MYSQL_DATABASE is required}
+      MYSQL_USER: ${MYSQL_USER:?MYSQL_USER is required}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+      MYSQL_CDC_USER: ${MYSQL_CDC_USER:?MYSQL_CDC_USER is required}
+      MYSQL_CDC_PASSWORD: ${MYSQL_CDC_PASSWORD:?MYSQL_CDC_PASSWORD is required}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/conf.d/cdc.cnf:/etc/mysql/conf.d/cdc.cnf:ro
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ws-to-redpanda:
+    image: docker.redpanda.com/redpandadata/connect:4.92.0
+    container_name: asterdex-ws-to-redpanda
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint: ["/redpanda-connect"]
+    command: ["-c", "/connect.yml"]
+    volumes:
+      - ./connect/ws-to-redpanda.yml:/connect.yml:ro
+
+  redpanda-to-mysql:
+    image: docker.redpanda.com/redpandadata/connect:4.92.0
+    container_name: asterdex-redpanda-to-mysql
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?MYSQL_DATABASE is required}
+      MYSQL_USER: ${MYSQL_USER:?MYSQL_USER is required}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    entrypoint: ["/redpanda-connect"]
+    command: ["-c", "/connect.yml"]
+    volumes:
+      - ./connect/redpanda-to-mysql.yml:/connect.yml:ro
+
+  adminer:
+    image: adminer:4.8.1
+    container_name: asterdex-adminer
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+
+volumes:
+  redpanda_data:
+  mysql_data:

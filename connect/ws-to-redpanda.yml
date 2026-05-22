@@ -1,0 +1,30 @@
+input:
+  websocket:
+    url: "wss://fstream.asterdex.com/stream?streams=btcusdt@aggTrade"
+    auto_replay_nacks: true
+
+pipeline:
+  processors:
+    - mapping: |
+        let raw = content().string()
+
+        root.source = "asterdex"
+        root.stream_name = this.stream.or("")
+        root.event_type = this.data.e.or(this.e).or("")
+        root.symbol = this.data.s.or(this.s).or("")
+        root.aggregate_trade_id = this.data.a.or(this.a).or(null)
+        root.price = this.data.p.or(this.p).or(null)
+        root.quantity = this.data.q.or(this.q).or(null)
+        root.first_trade_id = this.data.f.or(this.f).or(null)
+        root.last_trade_id = this.data.l.or(this.l).or(null)
+        root.event_time_ms = this.data.E.or(this.E).or(null)
+        root.trade_time_ms = this.data.T.or(this.T).or(null)
+        root.buyer_maker = this.data.m.or(this.m).or(null)
+        root.raw_json = $raw
+
+output:
+  redpanda:
+    seed_brokers:
+      - redpanda:9092
+    topic: asterdex.aggtrade.raw
+    key: '${! this.symbol }'

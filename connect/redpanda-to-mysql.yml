@@ -1,0 +1,49 @@
+input:
+  redpanda:
+    seed_brokers:
+      - redpanda:9092
+    topics:
+      - asterdex.aggtrade.raw
+    consumer_group: asterdex-mysql-sink
+    start_offset: earliest
+
+output:
+  sql_insert:
+    driver: mysql
+    dsn: "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE}"
+    table: agg_trades
+    options:
+      - IGNORE
+    columns:
+      - source
+      - stream_name
+      - event_type
+      - symbol
+      - aggregate_trade_id
+      - price
+      - quantity
+      - first_trade_id
+      - last_trade_id
+      - event_time_ms
+      - trade_time_ms
+      - buyer_maker
+      - raw_json
+    args_mapping: |
+      root = [
+        this.source,
+        this.stream_name,
+        this.event_type,
+        this.symbol,
+        this.aggregate_trade_id,
+        this.price,
+        this.quantity,
+        this.first_trade_id,
+        this.last_trade_id,
+        this.event_time_ms,
+        this.trade_time_ms,
+        this.buyer_maker,
+        this.raw_json,
+      ]
+    batching:
+      count: 100
+      period: 1s
